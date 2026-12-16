@@ -145,7 +145,7 @@ if mode == "bind" then
 end
 
 assert(mode == "sensor" or mode == "check" or mode == "run",
-  "Режимы: list, bind, sensor [СТОРОНА], check АДРЕС_ПК, run АДРЕС_ПК [СТАДИЯ_REED [СТАДИЯ_STICKREED]]")
+  "Режимы: list, bind, sensor [СТОРОНА], check [АДРЕС_МОДЕМА], run [АДРЕС_МОДЕМА [СТАДИЯ_REED [СТАДИЯ_STICKREED]]]")
 local modem
 if mode ~= "sensor" or (not standalone and component.list("modem", true)()) then
   modem = component.modem
@@ -322,7 +322,37 @@ if mode == "sensor" then
   return
 end
 
-assert(host, "Укажи адрес из режима sensor")
+if not host or host == "" then
+  local addresses, seen = {}, {}
+  local probe = -math.random(1, 1000000000)
+  for attempt = 1, 3 do
+    local token = probe - attempt
+    -- Достаточно прочитать одну клетку. На этот запрос ответит и прежний sensor.
+    assert(modem.broadcast(PORT, TAG, token, 1), "Не удалось отправить запрос поиска ПК")
+    local deadline = computer.uptime() + 2
+    while computer.uptime() < deadline do
+      local signal, dst, src, port, _, tag, seq, data = event.pull(deadline - computer.uptime())
+      if signal == "interrupted" then error("Поиск ПК отменён", 0) end
+      if not signal then break end
+      if signal == "modem_message" and dst == modem.address and port == PORT
+        and tag == TAG and seq == token and type(data) == "string" and not seen[src] then
+        addresses[#addresses + 1], seen[src] = src, true
+      end
+    end
+    if #addresses > 0 then break end
+  end
+  assert(#addresses > 0, "ПК не найден. Запусти stickyreed sensor и проверь модемы")
+  host = addresses[1]
+  if #addresses > 1 then
+    table.sort(addresses)
+    for i, address in ipairs(addresses) do print(i, address) end
+    io.write("Номер ПК с адаптерами: ")
+    local number = tonumber(io.read("*l"))
+    host = assert(number and addresses[number], "Не выбран ПК с адаптерами")
+  end
+  print("ПК с адаптерами: " .. host)
+end
+
 local sequence, nextRequest = 0, 0
 local function scan(cell)
   local delay = nextRequest - computer.uptime()
