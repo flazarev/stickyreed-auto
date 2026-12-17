@@ -407,14 +407,38 @@ local inventorySize = robot.inventorySize()
 assert(inventorySize >= HARVEST_SLOTS + STICK_STACKS, "Нужно место для трёх стаков жёрдочек и двух пакетов семян")
 
 -- Нулевое направление смотрит с парковки на клетку 8. Остальные идут по часовой стрелке.
+local directions = {[0] = "к дальнему ряду", "вправо", "к парковке", "влево"}
+
+local function moveStep(action, instruction, detect)
+  for attempt = 1, 10 do
+    local ok, reason = action()
+    if ok then return end
+    if detect and (not reason or reason == "impossible move") then
+      local blocked, obstacle = detect()
+      if blocked and obstacle then reason = obstacle end
+    end
+    if reason ~= "entity" or attempt == 10 then
+      io.stderr:write(("%s: %s. Ряд %d, колонка %d, направление %s.\n")
+        :format(instruction, reason or "причина неизвестна", row, col, directions[facing]))
+      io.stderr:write("Перед повторным run верни робота на парковку лицом к клетке 8.\n")
+      os.exit(1)
+    end
+    if attempt == 1 then print("Проход перекрыт игроком или мобом. Жду, пока он освободится.") end
+    os.sleep(1)
+  end
+end
+
 local function face(direction)
   local turns = (direction - facing) % 4
   if turns == 3 then
-    assert(robot.turnLeft())
+    moveStep(robot.turnLeft, "Поворот налево")
+    facing = (facing + 3) % 4
   else
-    for _ = 1, turns do assert(robot.turnRight()) end
+    for _ = 1, turns do
+      moveStep(robot.turnRight, "Поворот направо")
+      facing = (facing + 1) % 4
+    end
   end
-  facing = direction
 end
 
 local function moveRow(target)
@@ -422,7 +446,7 @@ local function moveRow(target)
   local step = target > row and 1 or -1
   face(step == 1 and 2 or 0)
   while row ~= target do
-    assert(robot.forward())
+    moveStep(robot.forward, "Шаг вперёд", robot.detect)
     row = row + step
   end
 end
@@ -432,7 +456,7 @@ local function moveCol(target)
   local step = target > col and 1 or -1
   face(step == 1 and 1 or 3)
   while col ~= target do
-    assert(robot.forward())
+    moveStep(robot.forward, "Шаг вперёд", robot.detect)
     col = col + step
   end
 end
